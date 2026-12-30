@@ -1,0 +1,593 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#091827">
+  <!--
+    修订记录
+    阶段 1 · 2026-12-30：建立单人三局冰壶循环、角度/力量控制、滑行阻力、石壶碰撞、AI 回合与局末计分。
+    阶段 2 · 2026-12-30：加入弧线投掷、轨迹预览、策略瞄准、后线出界、高清 Canvas、键盘控制与移动端触控布局。
+  -->
+  <title>冰上入局 · Curling Club</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      --ink: #091827;
+      --panel: #11283a;
+      --muted: #8ca5b5;
+      --ice: #dcf2f4;
+      --mint: #77e1d7;
+      --orange: #ff927e;
+      --gold: #f4c875;
+    }
+    * { box-sizing: border-box; }
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      color: #f1f6f8;
+      background: radial-gradient(ellipse at 50% -15%, #1b3b50 0, #0c2031 48%, var(--ink) 82%);
+    }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    :focus-visible { outline: 2px solid #9bf1e8; outline-offset: 3px; }
+    .app { width: min(1120px, 100%); margin: auto; padding: 26px 30px 36px; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin-bottom: 22px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { display: grid; width: 42px; height: 42px; place-items: center; border: 1px solid #77e1d744; border-radius: 14px; color: var(--mint); background: #77e1d711; font-size: 21px; }
+    .brand-name { font-size: 13px; font-weight: 800; letter-spacing: .18em; }
+    .brand-sub { margin-top: 4px; color: var(--muted); font-size: 10px; letter-spacing: .2em; text-transform: uppercase; }
+    .badge { padding: 8px 12px; border: 1px solid #c9e1ee18; border-radius: 999px; color: #b8ccd7; background: #ffffff05; font-size: 10px; letter-spacing: .13em; }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+    .rink, .panel { overflow: hidden; border: 1px solid #c9e1ee18; border-radius: 22px; background: linear-gradient(150deg, #152d42f5, #0d2235fa); box-shadow: 0 22px 60px #0003; }
+    .rink-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 19px 12px; }
+    .eyebrow { color: #a0b6c4; font-size: 10px; font-weight: 750; letter-spacing: .2em; text-transform: uppercase; }
+    .end-label { color: var(--gold); font-size: 11px; font-weight: 750; }
+    .scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; margin: 0 15px 13px; padding: 11px 13px; border: 1px solid #ffffff12; border-radius: 14px; background: #06152270; }
+    .team { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .team:last-child { justify-content: flex-end; text-align: right; }
+    .team-dot { flex: 0 0 auto; width: 10px; height: 10px; border: 2px solid #ffffffad; border-radius: 50%; }
+    .team-dot.you { color: var(--mint); background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+    .team-dot.ai { color: var(--orange); background: var(--orange); box-shadow: 0 0 12px var(--orange); }
+    .team-name { overflow: hidden; color: #cfdae1; font-size: 11px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+    .score { margin-left: auto; font-size: 19px; font-variant-numeric: tabular-nums; font-weight: 800; }
+    .team:last-child .score { order: -1; margin: 0 0 0 auto; }
+    .versus { color: #668092; font-size: 10px; letter-spacing: .15em; }
+    .field-frame { width: min(100% - 24px, 440px); margin: 0 auto 12px; overflow: hidden; border: 1px solid #3a6877; border-radius: 15px; background: var(--ice); }
+    canvas { display: block; width: 100%; height: auto; aspect-ratio: 360 / 620; touch-action: none; }
+    .field-footer { display: flex; justify-content: space-between; padding: 0 17px 14px; color: #93a9b6; font-size: 10px; }
+    .panel { padding: 19px; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+    .section-head h2 { margin: 0; font-size: 15px; }
+    .section-head span { color: var(--muted); font-size: 10px; }
+    .status { min-height: 48px; margin: 0 0 18px; padding: 11px 12px; border: 1px solid #77e1d722; border-radius: 12px; color: #c5d9df; background: #77e1d70b; font-size: 11px; line-height: 1.6; }
+    .control { margin: 16px 0; }
+    .control-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+    label { color: #c7d6de; font-size: 11px; font-weight: 650; }
+    .value { color: var(--mint); font-size: 11px; font-variant-numeric: tabular-nums; font-weight: 750; }
+    input[type="range"] { width: 100%; height: 30px; margin: -8px 0; accent-color: var(--mint); cursor: pointer; }
+    .range-note { display: flex; justify-content: space-between; margin-top: 7px; color: #718b9c; font-size: 9px; }
+    .throw { width: 100%; min-height: 48px; margin-top: 3px; border: 0; border-radius: 13px; color: #0b2631; background: linear-gradient(110deg, #80e8dd, #b2f0df); box-shadow: 0 7px 24px #77e1d722; font-size: 12px; font-weight: 850; letter-spacing: .08em; cursor: pointer; transition: transform .15s ease, filter .15s ease; }
+    .throw:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+    .throw:disabled { opacity: .44; cursor: not-allowed; }
+    .curl-row { display: flex; align-items: center; gap: 8px; }
+    .curl-row input { min-width: 0; flex: 1; }
+    .direction { display: flex; gap: 5px; }
+    .direction button { width: 40px; height: 40px; border: 1px solid #ffffff18; border-radius: 10px; color: #9bb0bd; background: #ffffff06; cursor: pointer; }
+    .direction button[aria-pressed="true"] { border-color: #77e1d766; color: var(--mint); background: #77e1d71a; }
+    .direction button:disabled { opacity: .42; cursor: not-allowed; }
+    .rule { margin: 12px 2px 0; color: #9aafbd; font-size: 10px; line-height: 1.65; }
+    .side-section { margin-top: 19px; padding-top: 16px; border-top: 1px solid #c9e1ee18; }
+    .ends { display: grid; grid-template-columns: 1fr repeat(3, 27px); align-items: center; gap: 7px; color: #91a7b5; font-size: 10px; }
+    .ends + .ends { margin-top: 8px; }
+    .end-cell { display: grid; height: 25px; place-items: center; border: 1px solid #ffffff13; border-radius: 7px; color: #cfdae1; background: #ffffff06; font-variant-numeric: tabular-nums; }
+    .end-team { display: flex; align-items: center; gap: 7px; color: #c1cfd7; }
+    .end-team .team-dot { width: 9px; height: 9px; }
+    .restart { width: 100%; min-height: 42px; margin-top: 16px; border: 1px solid #c9e1ee20; border-radius: 10px; color: #b6c7d0; background: transparent; font-size: 10px; cursor: pointer; }
+    .restart:hover { color: #fff; background: #ffffff08; }
+    @media (max-width: 820px) {
+      .app { padding: 17px 15px 26px; }
+      .layout { grid-template-columns: 1fr; gap: 13px; }
+      .topbar { margin-bottom: 15px; }
+      .panel { padding: 16px; }
+      .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
+      .status, .throw, .rule { grid-column: 1 / -1; }
+      .control { margin: 8px 0 14px; }
+    }
+    @media (max-width: 500px) {
+      .app { padding: 13px 10px 22px; }
+      .brand-mark { width: 37px; height: 37px; border-radius: 12px; }
+      .brand-name { font-size: 11px; }
+      .badge { padding: 7px 9px; font-size: 8px; }
+      .rink-head { padding: 13px 14px 10px; }
+      .scoreboard { margin: 0 9px 10px; gap: 8px; padding: 9px; }
+      .team-name { font-size: 9px; }
+      .score { font-size: 17px; }
+      .field-frame { width: calc(100% - 16px); }
+      .panel { padding: 14px 13px; }
+      .controls { gap: 0 11px; }
+      label, .value { font-size: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">◉</div>
+        <div><div class="brand-name">冰上入局</div><div class="brand-sub">curling club · open ice</div></div>
+      </div>
+      <div class="badge">单人对战&nbsp; · &nbsp;三局制</div>
+    </header>
+    <div class="layout">
+      <section class="rink" aria-label="冰壶比赛场地">
+        <div class="rink-head"><span class="eyebrow">THE SHEET · 01</span><span class="end-label" id="endLabel">第 1 局</span></div>
+        <div class="scoreboard" aria-label="比赛总分">
+          <div class="team"><i class="team-dot you" aria-hidden="true"></i><span class="team-name">你 · 极光队</span><strong class="score" id="playerScore">0</strong></div>
+          <span class="versus">VS</span>
+          <div class="team"><i class="team-dot ai" aria-hidden="true"></i><span class="team-name">AI · 赤狐队</span><strong class="score" id="aiScore">0</strong></div>
+        </div>
+        <div class="field-frame"><canvas id="ice" aria-label="冰壶赛道，石壶从画面下方投向远端圆心"></canvas></div>
+        <div class="field-footer"><span>HOUSE · 目标区</span><span id="shotCount">投掷 0 / 8</span></div>
+      </section>
+      <aside class="panel">
+        <div class="section-head"><h2>本次投掷</h2><span>读冰 · 出手</span></div>
+        <div class="controls">
+          <p class="status" id="status" role="status" aria-live="polite">调节角度与力量，把石壶送到圆心附近。</p>
+          <div class="control">
+            <div class="control-top"><label for="angle">出手角度</label><span class="value" id="angleValue">0°</span></div>
+            <input id="angle" type="range" min="-18" max="18" value="0" aria-label="出手角度">
+            <div class="range-note"><span>左切 −18°</span><span>直线</span><span>右切 +18°</span></div>
+          </div>
+          <div class="control">
+            <div class="control-top"><label for="power">投掷力量</label><span class="value" id="powerValue">52%</span></div>
+            <input id="power" type="range" min="0" max="100" value="52" aria-label="投掷力量">
+            <div class="range-note"><span>轻投</span><span>稳投</span><span>重投</span></div>
+          </div>
+          <div class="control">
+            <div class="control-top"><label for="curl">冰面弧线</label><span class="value" id="curlValue">32%</span></div>
+            <div class="curl-row">
+              <input id="curl" type="range" min="0" max="100" value="32" aria-label="冰面弧线强度">
+              <div class="direction" aria-label="弧线方向">
+                <button type="button" data-dir="-1" aria-label="向左弯" aria-pressed="true">↶</button>
+                <button type="button" data-dir="1" aria-label="向右弯" aria-pressed="false">↷</button>
+              </div>
+            </div>
+            <div class="range-note"><span>直滑</span><span>大弧线</span></div>
+          </div>
+          <button class="throw" id="throwButton" type="button">投出石壶&nbsp; ↗</button>
+          <p class="rule">每局双方各投 4 壶。局末，离圆心更近的一方得分；该队每颗比对手最近石壶更近的壶各得 1 分。方向键调角度，↑/↓调力量，Enter 投掷。</p>
+        </div>
+        <div class="side-section" aria-label="各局得分">
+          <div class="section-head"><h2>局分</h2><span>先得分获胜</span></div>
+          <div class="ends"><span></span><span class="end-cell">1</span><span class="end-cell">2</span><span class="end-cell">3</span></div>
+          <div class="ends"><span class="end-team"><i class="team-dot you" aria-hidden="true"></i>极光队</span><span class="end-cell" id="p1">·</span><span class="end-cell" id="p2">·</span><span class="end-cell" id="p3">·</span></div>
+          <div class="ends"><span class="end-team"><i class="team-dot ai" aria-hidden="true"></i>赤狐队</span><span class="end-cell" id="a1">·</span><span class="end-cell" id="a2">·</span><span class="end-cell" id="a3">·</span></div>
+          <button class="restart" id="restart" type="button">↻&nbsp; 重新开始比赛</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+  <script>
+    (() => {
+      const canvas = document.querySelector('#ice');
+      const ctx = canvas.getContext('2d');
+      const ui = {
+        angle: document.querySelector('#angle'),
+        power: document.querySelector('#power'),
+        curl: document.querySelector('#curl'),
+        directions: [...document.querySelectorAll('[data-dir]')],
+        angleValue: document.querySelector('#angleValue'),
+        powerValue: document.querySelector('#powerValue'),
+        curlValue: document.querySelector('#curlValue'),
+        throwButton: document.querySelector('#throwButton'),
+        restart: document.querySelector('#restart'),
+        status: document.querySelector('#status'),
+        endLabel: document.querySelector('#endLabel'),
+        shotCount: document.querySelector('#shotCount'),
+        playerScore: document.querySelector('#playerScore'),
+        aiScore: document.querySelector('#aiScore'),
+      };
+      const W = 360;
+      const H = 620;
+      const R = 12;
+      const ENDS = 3;
+      const SHOTS = 8;
+      const DRAG = 1.55;
+      const house = { x: W / 2, y: 145, radius: 53 };
+      const state = {
+        end: 1,
+        throws: 0,
+        stones: [],
+        scores: { player: 0, ai: 0 },
+        endScores: [],
+        phase: 'ready',
+        curlDirection: -1,
+        activeStone: null,
+        lastFrame: 0,
+        timer: 0,
+      };
+      const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = W * pixelRatio;
+      canvas.height = H * pixelRatio;
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+
+      function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+      }
+
+      function speedForPower(power) {
+        return 125 + power * 10.2;
+      }
+
+      function travelForPower(power) {
+        return speedForPower(power) / DRAG;
+      }
+
+      function drawStone(stone) {
+        const color = stone.team === 'player' ? '#48cfc8' : '#ef785f';
+        ctx.save();
+        ctx.shadowColor = `${color}80`;
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(stone.x, stone.y, R, 0, Math.PI * 2);
+        const fill = ctx.createRadialGradient(stone.x - 4, stone.y - 5, 2, stone.x, stone.y, R);
+        fill.addColorStop(0, '#ffffff');
+        fill.addColorStop(.22, color);
+        fill.addColorStop(1, stone.team === 'player' ? '#168e91' : '#a93836');
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = '#ffffffb0';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(stone.x, stone.y, 3.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#f5ffff';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function drawHouse() {
+        const rings = [
+          { r: 53, fill: '#f6fbfc' },
+          { r: 38, fill: '#53c9c8' },
+          { r: 23, fill: '#f6fbfc' },
+          { r: 8, fill: '#ed806e' },
+        ];
+        for (const ring of rings) {
+          ctx.beginPath();
+          ctx.arc(house.x, house.y, ring.r, 0, Math.PI * 2);
+          ctx.fillStyle = ring.fill;
+          ctx.fill();
+        }
+      }
+
+      function drawAim() {
+        if (state.phase !== 'ready') return;
+        const start = { x: W / 2, y: H - 54 };
+        const angle = Number(ui.angle.value) * Math.PI / 180;
+        const distance = travelForPower(Number(ui.power.value));
+        const curl = Number(ui.curl.value) / 100;
+        const bend = state.curlDirection * curl * Math.min(115, distance * .055);
+        const end = {
+          x: start.x + Math.sin(angle) * distance + bend,
+          y: start.y - Math.cos(angle) * distance,
+        };
+        const control = { x: (start.x + end.x) / 2 + bend, y: (start.y + end.y) / 2 };
+        ctx.save();
+        ctx.setLineDash([5, 7]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#157e88b5';
+        ctx.beginPath();
+        ctx.moveTo(start.x, start.y);
+        ctx.quadraticCurveTo(control.x, control.y, end.x, end.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(end.x, end.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = '#116a78';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      function draw() {
+        const ice = ctx.createLinearGradient(0, 0, W, H);
+        ice.addColorStop(0, '#e5f6f6');
+        ice.addColorStop(.52, '#d8eff2');
+        ice.addColorStop(1, '#c8e5eb');
+        ctx.fillStyle = ice;
+        ctx.fillRect(0, 0, W, H);
+
+        for (let i = 0; i < 11; i++) {
+          const y = 20 + i * 56;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(W, y + 8);
+          ctx.strokeStyle = '#ffffff28';
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#42677a22';
+        ctx.fillRect(35, 0, 2, H);
+        ctx.fillRect(W - 37, 0, 2, H);
+
+        ctx.strokeStyle = '#6296a255';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 7]);
+        ctx.beginPath();
+        ctx.moveTo(38, 338);
+        ctx.lineTo(W - 38, 338);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(38, 91);
+        ctx.lineTo(W - 38, 91);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = '#557b8b';
+        ctx.font = '700 8px system-ui';
+        ctx.textAlign = 'left';
+        ctx.fillText('HOG LINE', 43, 331);
+        ctx.fillText('BACK LINE', 43, 84);
+        drawHouse();
+        drawAim();
+        for (const stone of state.stones) drawStone(stone);
+      }
+
+      function say(message) {
+        ui.status.textContent = message;
+      }
+
+      function updateLabels() {
+        ui.angleValue.textContent = `${Number(ui.angle.value)}°`;
+        ui.powerValue.textContent = `${Number(ui.power.value)}%`;
+        ui.curlValue.textContent = `${Number(ui.curl.value)}%`;
+        ui.endLabel.textContent = state.phase === 'finished' ? '比赛结束' : `第 ${state.end} 局`;
+        ui.shotCount.textContent = `投掷 ${state.throws} / ${SHOTS}`;
+        ui.playerScore.textContent = state.scores.player;
+        ui.aiScore.textContent = state.scores.ai;
+        const ready = state.phase === 'ready';
+        ui.throwButton.disabled = !ready;
+        ui.angle.disabled = !ready;
+        ui.power.disabled = !ready;
+        ui.curl.disabled = !ready;
+        for (const button of ui.directions) {
+          button.disabled = !ready;
+          button.setAttribute('aria-pressed', String(Number(button.dataset.dir) === state.curlDirection));
+        }
+        for (let end = 1; end <= ENDS; end++) {
+          const score = state.endScores[end - 1];
+          document.querySelector(`#p${end}`).textContent = score ? score.player : '·';
+          document.querySelector(`#a${end}`).textContent = score ? score.ai : '·';
+        }
+      }
+
+      function launch(team, angleDeg, power, curl = Number(ui.curl.value) / 100, curlDirection = state.curlDirection) {
+        const angle = angleDeg * Math.PI / 180;
+        const speed = speedForPower(power);
+        const stone = {
+          team,
+          x: W / 2,
+          y: H - 54,
+          vx: Math.sin(angle) * speed,
+          vy: -Math.cos(angle) * speed,
+          curl,
+          curlDirection,
+        };
+        state.stones.push(stone);
+        state.activeStone = stone;
+        state.phase = 'moving';
+        state.lastFrame = 0;
+        updateLabels();
+      }
+
+      function resolveCollisions() {
+        for (let i = 0; i < state.stones.length; i++) {
+          for (let j = i + 1; j < state.stones.length; j++) {
+            const a = state.stones[i];
+            const b = state.stones[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const distance = Math.hypot(dx, dy);
+            if (distance >= R * 2) continue;
+            const nx = distance === 0 ? 1 : dx / distance;
+            const ny = distance === 0 ? 0 : dy / distance;
+            const overlap = (R * 2 - distance) / 2;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+            const relative = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
+            if (relative < 0) {
+              const impulse = -(1 + .72) * relative / 2;
+              a.vx -= impulse * nx;
+              a.vy -= impulse * ny;
+              b.vx += impulse * nx;
+              b.vy += impulse * ny;
+            }
+          }
+        }
+      }
+
+      function animate(time) {
+        const dt = state.lastFrame ? Math.min((time - state.lastFrame) / 1000, 1 / 30) : 1 / 60;
+        state.lastFrame = time;
+        if (state.phase === 'moving') {
+          for (const stone of state.stones) {
+            stone.x += stone.vx * dt;
+            stone.y += stone.vy * dt;
+            const drag = Math.exp(-DRAG * dt);
+            const speed = Math.hypot(stone.vx, stone.vy);
+            stone.vx += stone.curlDirection * stone.curl * speed * .08 * dt;
+            stone.vx *= drag;
+            stone.vy *= drag;
+            if (stone.x < R + 8 || stone.x > W - R - 8) {
+              stone.x = clamp(stone.x, R + 8, W - R - 8);
+              stone.vx *= -.48;
+            }
+          }
+          state.stones = state.stones.filter((stone) => stone.y + R >= 79);
+          resolveCollisions();
+          const stopped = state.stones.every((stone) => Math.hypot(stone.vx, stone.vy) < 10);
+          if (stopped) finishShot();
+        }
+        draw();
+        requestAnimationFrame(animate);
+      }
+
+      function bestDistance(team) {
+        const inside = state.stones
+          .filter((stone) => stone.team === team && Math.hypot(stone.x - house.x, stone.y - house.y) <= house.radius)
+          .map((stone) => Math.hypot(stone.x - house.x, stone.y - house.y));
+        return inside.length ? Math.min(...inside) : Infinity;
+      }
+
+      function finishEnd() {
+        const playerBest = bestDistance('player');
+        const aiBest = bestDistance('ai');
+        const result = { player: 0, ai: 0 };
+        if (playerBest < aiBest) {
+          result.player = state.stones.filter((stone) => stone.team === 'player' && Math.hypot(stone.x - house.x, stone.y - house.y) <= house.radius && Math.hypot(stone.x - house.x, stone.y - house.y) < aiBest).length;
+        } else if (aiBest < playerBest) {
+          result.ai = state.stones.filter((stone) => stone.team === 'ai' && Math.hypot(stone.x - house.x, stone.y - house.y) <= house.radius && Math.hypot(stone.x - house.x, stone.y - house.y) < playerBest).length;
+        }
+        state.endScores.push(result);
+        state.scores.player += result.player;
+        state.scores.ai += result.ai;
+        state.throws = SHOTS;
+        updateLabels();
+        if (state.end === ENDS) {
+          state.phase = 'finished';
+          const winner = state.scores.player === state.scores.ai ? '平局' : state.scores.player > state.scores.ai ? '极光队获胜' : '赤狐队获胜';
+          say(`三局结束 · ${winner}。总分 ${state.scores.player} : ${state.scores.ai}。`);
+          updateLabels();
+          return;
+        }
+        state.phase = 'transition';
+        say(`第 ${state.end} 局结束：你 ${result.player} 分，AI ${result.ai} 分。下一局即将开始。`);
+        updateLabels();
+        state.timer = window.setTimeout(() => {
+          state.end++;
+          state.throws = 0;
+          state.stones = [];
+          state.phase = 'ready';
+          say(`第 ${state.end} 局开始。调节角度与力量，争取占住圆心。`);
+          updateLabels();
+        }, 1600);
+      }
+
+      function aiThrow() {
+        const start = { x: W / 2, y: H - 54 };
+        const nearestPlayer = state.stones
+          .filter((stone) => stone.team === 'player')
+          .sort((a, b) => Math.hypot(a.x - house.x, a.y - house.y) - Math.hypot(b.x - house.x, b.y - house.y))[0];
+        let target = { x: house.x + (Math.random() - .5) * 20, y: house.y + (Math.random() - .5) * 18 };
+        if (nearestPlayer && Math.hypot(nearestPlayer.x - house.x, nearestPlayer.y - house.y) <= house.radius && Math.random() < .38) {
+          target = nearestPlayer;
+        }
+        const targetDistance = Math.hypot(target.x - start.x, start.y - target.y);
+        const aimAngle = Math.atan2(target.x - start.x, start.y - target.y) * 180 / Math.PI;
+        const angle = clamp(aimAngle + (Math.random() - .5) * (target === nearestPlayer ? 2 : 6), -16, 16);
+        const adjustedDistance = targetDistance + (Math.random() - .5) * 18;
+        const power = clamp(Math.round((adjustedDistance * DRAG - 125) / 10.2), 0, 100);
+        const aiCurl = (12 + Math.round(Math.random() * 20)) / 100;
+        const aiDirection = Math.random() < .5 ? -1 : 1;
+        launch('ai', angle, power, aiCurl, aiDirection);
+        say('赤狐队正在投掷……');
+      }
+
+      function finishShot() {
+        const current = state.activeStone;
+        if (current && current.y > 338) {
+          const index = state.stones.indexOf(current);
+          if (index >= 0) state.stones.splice(index, 1);
+          say(current.team === 'player' ? '力量不足，石壶没有越过前卫线。轮到 AI。' : 'AI 的石壶没有越过前卫线。轮到你。');
+        }
+        state.activeStone = null;
+        state.throws++;
+        state.phase = 'ready';
+        state.lastFrame = 0;
+        if (state.throws >= SHOTS) {
+          finishEnd();
+          return;
+        }
+        const nextIsAi = state.throws % 2 === 1;
+        if (nextIsAi) {
+          state.phase = 'thinking';
+          updateLabels();
+          state.timer = window.setTimeout(aiThrow, 700);
+        } else {
+          say('轮到你。设置线路和力量后投出石壶。');
+        }
+        updateLabels();
+      }
+
+      function playerThrow() {
+        if (state.phase !== 'ready') return;
+        launch('player', Number(ui.angle.value), Number(ui.power.value));
+        say('石壶滑行中……');
+      }
+
+      function restart() {
+        window.clearTimeout(state.timer);
+        state.end = 1;
+        state.throws = 0;
+        state.stones = [];
+        state.activeStone = null;
+        state.scores = { player: 0, ai: 0 };
+        state.endScores = [];
+        state.phase = 'ready';
+        state.lastFrame = 0;
+        ui.angle.value = '0';
+        ui.power.value = '52';
+        ui.curl.value = '32';
+        state.curlDirection = -1;
+        say('新比赛开始。调节角度与力量，把石壶送到圆心附近。');
+        updateLabels();
+        draw();
+      }
+
+      ui.angle.addEventListener('input', () => { updateLabels(); draw(); });
+      ui.power.addEventListener('input', () => { updateLabels(); draw(); });
+      ui.curl.addEventListener('input', () => { updateLabels(); draw(); });
+      for (const button of ui.directions) {
+        button.addEventListener('click', () => {
+          state.curlDirection = Number(button.dataset.dir);
+          updateLabels();
+          draw();
+        });
+      }
+      ui.throwButton.addEventListener('click', playerThrow);
+      ui.restart.addEventListener('click', restart);
+      window.addEventListener('keydown', (event) => {
+        if (event.target instanceof HTMLInputElement || event.target instanceof HTMLButtonElement) {
+          if (event.key === 'Enter' && event.target === ui.throwButton) playerThrow();
+          return;
+        }
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          playerThrow();
+        } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          ui.angle.value = String(clamp(Number(ui.angle.value) + (event.key === 'ArrowLeft' ? -1 : 1), -18, 18));
+          updateLabels();
+          draw();
+        } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+          event.preventDefault();
+          ui.power.value = String(clamp(Number(ui.power.value) + (event.key === 'ArrowUp' ? 2 : -2), 0, 100));
+          updateLabels();
+          draw();
+        }
+      });
+      updateLabels();
+      draw();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>

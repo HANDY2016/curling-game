@@ -33,3 +33,7 @@
 - Python 标准库 HTMLParser 检查 HTML 结构、20 个唯一 ID 及游戏所需控件，退出码为 0。
 - Node DOM/Canvas 模拟走完 3 局 24 次交替投掷，并核验键盘和弧线方向控制、局分/总分一致、重开清零，退出码为 0。
 - 当前环境没有可调用的桌面浏览器命令，因此真实浏览器渲染和触控视觉仍待人工打开核验。
+
+[![make.fun](https://make.fun/badge/best-curling-game-20261228-2125.svg)](https://make.fun/bounty/best-curling-game-20261228-2125)
+![rank](https://make.fun/badge/best-curling-game-20261228-2125/HANDY2016/curling-game/rank.svg)
+![reward](https://make.fun/badge/best-curling-game-20261228-2125/HANDY2016/curling-game/reward.svg)
